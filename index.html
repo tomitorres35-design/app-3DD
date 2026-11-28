@@ -496,9 +496,14 @@ async function imagenA3D(blob) {
   try {
     // Versión nueva del Space: genera y extrae el GLB en un solo paso
     const r = await cliente.predict("/generate_and_extract_glb", {
-      image: imagen, is_multiimage: false, mesh_simplify: 0.95, texture_size: 1024, ...params,
+      image: imagen, mesh_simplify: 0.95, texture_size: 1024, ...params,
     });
-    url = urlDe(r.data[3]) || urlDe(r.data[2]);
+    // buscar el .glb entre las salidas (desde la última hacia atrás)
+    for (let i = r.data.length - 1; i >= 0 && !url; i--) {
+      const u = urlDe(r.data[i]);
+      if (u && /\.glb(\?|$)/i.test(u)) url = u;
+    }
+    if (!url) url = urlDe(r.data[r.data.length - 1]);
   } catch (e) {
     if (!/No endpoint/i.test(e?.message || "")) throw e;
     // Versión vieja del Space: dos pasos
