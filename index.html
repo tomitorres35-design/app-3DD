@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mármol 3D — Generador</title>
+<style>
+  :root {
+    --bg: #f4f2ee; --panel: #ffffff; --ink: #23211e; --muted: #77726a;
+    --line: #e3dfd8; --accent: #2f2b26; --accent-ink: #fff; --ok: #2e7d4f; --err: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 14px 18px; display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: .5px; font-family: Georgia, "Times New Roman", serif; }
+  header span { color: var(--muted); font-size: 13px; }
+  main { display: grid; grid-template-columns: 1fr 360px; height: calc(100vh - 53px); }
+  #visor { position: relative; overflow: hidden;
+    background-color: #eceae5;
+    background-image: linear-gradient(45deg,#e2dfd9 25%,transparent 25%),linear-gradient(-45deg,#e2dfd9 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#e2dfd9 75%),linear-gradient(-45deg,transparent 75%,#e2dfd9 75%);
+    background-size: 24px 24px; background-position: 0 0,0 12px,12px -12px,-12px 0; }
+  #visor canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #estado { position: absolute; left: 12px; bottom: 12px; right: 12px; background: rgba(255,255,255,.92); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 12px; font-size: 13px; display: none; }
+  #estado.ok { color: var(--ok); } #estado.err { color: var(--err); }
+  aside { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 14px; }
+  .tabs { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px; margin-bottom: 12px; }
+  .tabs button { padding: 9px 4px; border: 1px solid var(--line); background: #faf9f7; border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--ink); }
+  .tabs button.activo { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .tab { display: none; } .tab.activo { display: block; }
+  h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 16px 0 8px; }
+  label { display: block; font-size: 13px; margin: 8px 0 4px; }
+  input[type=text], input[type=password], textarea { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 14px; background: #fff; color: var(--ink); }
+  textarea { min-height: 70px; resize: vertical; }
+  .btn { width: 100%; padding: 11px; margin-top: 8px; border: none; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 14px; cursor: pointer; }
+  .btn.sec { background: #efece7; color: var(--ink); border: 1px solid var(--line); }
+  .btn:disabled { opacity: .5; cursor: wait; }
+  .fila { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .nota { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 6px 0; }
+  .nota a { color: var(--ink); }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 8px 0; }
+  input[type=range] { width: 100%; }
+  #previewImg { width: 100%; border-radius: 8px; margin-top: 8px; display: none; border: 1px solid var(--line); }
+  details { margin-top: 10px; font-size: 13px; } summary { cursor: pointer; color: var(--muted); }
+  .descargas { position: sticky; bottom: -14px; background: var(--panel); padding: 10px 0 14px; border-top: 1px solid var(--line); margin-top: 14px; }
+  @media (max-width: 820px) {
+    main { grid-template-columns: 1fr; grid-template-rows: 55vh auto; height: auto; }
+    aside { border-left: none; border-top: 1px solid var(--line); }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header><h1>Mármol 3D</h1><span>Generá esculturas de mármol blanco y llevalas a Canva</span></header>
+<main>
+  <section id="visor"><div id="estado"></div></section>
+  <aside>
+    <div class="tabs">
+      <button data-tab="ia" class="activo">IA</button>
+      <button data-tab="subir">Subir 3D</button>
+      <button data-tab="formas">Formas</button>
+    </div>
+
+    <!-- IA -->
+    <div class="tab activo" id="tab-ia">
+      <h3>Desde texto</h3>
+      <textarea id="prompt" placeholder="Ej: un león sentado, una mano sosteniendo una esfera, un busto griego..."></textarea>
+      <button class="btn" id="btnTexto">Generar desde texto</button>
+
+      <h3>Desde una imagen</h3>
+      <input type="file" id="fileImg" accept="image/*" />
+      <button class="btn" id="btnImagen">Generar desde imagen</button>
+      <img id="previewImg" alt="Imagen usada para generar" />
+
+      <p class="nota">Usa modelos de IA gratis de Hugging Face. Tarda de 1 a 5 minutos y a veces hay cola o se agota la cuota gratis diaria.
+        Si falla, abrí el <a id="linkSpace" href="https://huggingface.co/spaces/trellis-community/TRELLIS" target="_blank" rel="noopener">generador en Hugging Face</a>,
+        bajá el .glb y subilo en la pestaña <b>Subir 3D</b>.</p>
+
+      <details>
+        <summary>Opciones avanzadas</summary>
+        <label for="spaceImg3d">Space imagen → 3D</label>
+        <input type="text" id="spaceImg3d" value="trellis-community/TRELLIS" />
+        <label for="spaceTxtImg">Space texto → imagen</label>
+        <input type="text" id="spaceTxtImg" value="black-forest-labs/FLUX.1-schnell" />
+        <label for="hfToken">Token de Hugging Face (opcional, da más cuota)</label>
+        <input type="password" id="hfToken" placeholder="hf_..." />
+        <p class="nota">Se guarda solo en este navegador. No publiques tu token en GitHub.</p>
+      </details>
+    </div>
+
+    <!-- SUBIR -->
+    <div class="tab" id="tab-subir">
+      <h3>Tu modelo</h3>
+      <input type="file" id="fileModelo" accept=".glb,.gltf,.obj,.stl" />
+      <p class="nota">Acepta GLB, OBJ o STL (por ejemplo, de Meshy, Thingiverse o Hugging Face). Se convierte automáticamente a mármol blanco.</p>
+    </div>
+
+    <!-- FORMAS -->
+    <div class="tab" id="tab-formas">
+      <h3>Texto en mármol</h3>
+      <input type="text" id="texto3d" value="MARMOL" maxlength="20" />
+      <button class="btn" id="btnTexto3d">Crear texto 3D</button>
+      <h3>Formas clásicas</h3>
+      <div class="fila">
+        <button class="btn sec" data-forma="columna">Columna</button>
+        <button class="btn sec" data-forma="jarron">Jarrón</button>
+        <button class="btn sec" data-forma="esfera">Esfera</button>
+        <button class="btn sec" data-forma="nudo">Nudo</button>
+      </div>
+    </div>
+
+    <h3>Mármol</h3>
+    <label for="vetas">Vetas</label>
+    <input type="range" id="vetas" min="0" max="100" value="45" />
+    <label for="brillo">Brillo</label>
+    <input type="range" id="brillo" min="0" max="100" value="65" />
+    <button class="btn sec" id="btnNuevasVetas">Otras vetas</button>
+
+    <h3>Escena</h3>
+    <label class="check"><input type="checkbox" id="transparente" checked /> Fondo transparente</label>
+    <label class="check"><input type="checkbox" id="sombra" checked /> Sombra en el piso</label>
+    <label class="check"><input type="checkbox" id="girar" /> Girar solo</label>
+
+    <div class="descargas">
+      <button class="btn" id="btnPNG">Descargar PNG (para Canva)</button>
+      <button class="btn sec" id="btnGLB">Descargar modelo 3D (.glb)</button>
+      <p class="nota">PNG: subilo a Canva como cualquier imagen. GLB: usalo con la app "3D Viewer" dentro de Canva.</p>
+    </div>
+  </aside>
+</main>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
+import { STLLoader } from "three/addons/loaders/STLLoader.js";
+import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
+import { FontLoader } from "three/addons/loaders/FontLoader.js";
+import { TextGeometry } from "three/addons/geometries/TextGeometry.js";
+
+const GRADIO_URL = "https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js";
+const $ = (id) => document.getElementById(id);
+
+/* ---------- Estado / mensajes ---------- */
+function estado(msg, tipo = "") {
+  const el = $("estado");
+  if (!msg) { el.style.display = "none"; return; }
+  el.textContent = msg; el.className = tipo; el.style.display = "block";
+}
+
+/* ---------- Escena ---------- */
+const visor = $("visor");
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+visor.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
+camera.position.set(2.6, 1.6, 3.6);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.target.set(0, 0, 0);
+
+const luz = new THREE.DirectionalLight(0xffffff, 2.2);
+luz.position.set(3, 5, 2.5);
+luz.castShadow = true;
+luz.shadow.mapSize.set(2048, 2048);
+luz.shadow.camera.left = -3; luz.shadow.camera.right = 3;
+luz.shadow.camera.top = 3; luz.shadow.camera.bottom = -3;
+luz.shadow.radius = 6;
+luz.shadow.bias = -0.0005;
+scene.add(luz);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd8d2c8, 0.5));
+
+const piso = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.ShadowMaterial({ opacity: 0.18 }));
+piso.rotation.x = -Math.PI / 2;
+piso.receiveShadow = true;
+scene.add(piso);
+
+let modelo = null;
+
+function ajustarTamano() {
+  const w = visor.clientWidth, h = visor.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(ajustarTamano).observe(visor);
+ajustarTamano();
+
+renderer.setAnimationLoop(() => {
+  if ($("girar").checked && modelo) modelo.rotation.y += 0.006;
+  controls.update();
+  renderer.render(scene, camera);
+});
+
+/* ---------- Textura de mármol procedural ---------- */
+function hash(x, y, s) {
+  let h = (x * 374761393 + y * 668265263 + s * 982451653) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+function ruido(x, y, periodo, s) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const m = (a) => ((a % periodo) + periodo) % periodo;
+  const a = hash(m(xi), m(yi), s), b = hash(m(xi + 1), m(yi), s);
+  const c = hash(m(xi), m(yi + 1), s), d = hash(m(xi + 1), m(yi + 1), s);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm(x, y, semilla) {
+  let suma = 0, amp = 0.5, frec = 4;
+  for (let o = 0; o < 6; o++) {
+    suma += amp * ruido(x * frec, y * frec, frec, semilla + o * 17);
+    amp *= 0.5; frec *= 2;
+  }
+  return suma;
+}
+
+let semilla = 7;
+const TEX = 1024;
+const lienzo = document.createElement("canvas");
+lienzo.width = lienzo.height = TEX;
+const texturaMarmol = new THREE.CanvasTexture(lienzo);
+texturaMarmol.colorSpace = THREE.SRGBColorSpace;
+texturaMarmol.wrapS = texturaMarmol.wrapT = THREE.RepeatWrapping;
+texturaMarmol.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+function pintarMarmol() {
+  const intensidad = $("vetas").value / 100;
+  const ctx = lienzo.getContext("2d");
+  const img = ctx.createImageData(TEX, TEX);
+  const px = img.data;
+  for (let j = 0; j < TEX; j++) {
+    const y = j / TEX;
+    for (let i = 0; i < TEX; i++) {
+      const x = i / TEX;
+      const turb = fbm(x, y, semilla);
+      const nube = fbm(x + 0.37, y + 0.71, semilla + 101);
+      // vetas principales (periódicas para que la textura se repita sin cortes)
+      const s1 = Math.abs(Math.sin(2 * Math.PI * (x + 2 * y) + turb * 9));
+      const s2 = Math.abs(Math.sin(2 * Math.PI * (3 * x - y) + turb * 14 + 1.3));
+      const veta = Math.pow(1 - s1, 9) + 0.45 * Math.pow(1 - s2, 16);
+      const oscuro = Math.min(1, veta) * intensidad;
+      const base = 246 - (nube - 0.5) * 14;
+      const k = (j * TEX + i) * 4;
+      px[k] = base - oscuro * 105;
+      px[k + 1] = base - oscuro * 100;
+      px[k + 2] = base - 3 - oscuro * 92;
+      px[k + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  texturaMarmol.needsUpdate = true;
+}
+
+const materialMarmol = new THREE.MeshPhysicalMaterial({
+  color: 0xffffff,
+  map: texturaMarmol,
+  roughness: 0.3,
+  clearcoat: 0.6,
+  clearcoatRoughness: 0.2,
+  sheen: 0.15,
+  sheenColor: new THREE.Color(0xffffff),
+});
+function aplicarBrillo() {
+  const b = $("brillo").value / 100;
+  materialMarmol.roughness = 0.75 - b * 0.6;
+  materialMarmol.clearcoat = b;
+  materialMarmol.clearcoatRoughness = 0.35 - b * 0.25;
+}
+
+/* ---------- Convertir cualquier geometría a mármol ---------- */
+// Proyección tipo "caja": cada cara toma la textura desde el eje al que más mira.
+function geometriaMarmol(geoOriginal, escalaUV = 0.9) {
+  let g = geoOriginal.clone();
+  if (!g.attributes.normal) g.computeVertexNormals();
+  if (g.index) g = g.toNonIndexed();
+  for (const nombre of Object.keys(g.attributes)) {
+    if (!["position", "normal"].includes(nombre)) g.deleteAttribute(nombre);
+  }
+  const pos = g.attributes.position;
+  const uv = new Float32Array(pos.count * 2);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const n = new THREE.Vector3(), ab = new THREE.Vector3(), ac = new THREE.Vector3();
+  for (let t = 0; t < pos.count; t += 3) {
+    a.fromBufferAttribute(pos, t); b.fromBufferAttribute(pos, t + 1); c.fromBufferAttribute(pos, t + 2);
+    n.crossVectors(ab.subVectors(b, a), ac.subVectors(c, a));
+    const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+    for (let k = 0; k < 3; k++) {
+      const p = [a, b, c][k];
+      let u, v;
+      if (ax >= ay && ax >= az) { u = p.z; v = p.y; }
+      else if (ay >= az) { u = p.x; v = p.z; }
+      else { u = p.x; v = p.y; }
+      uv[(t + k) * 2] = u * escalaUV;
+      uv[(t + k) * 2 + 1] = v * escalaUV;
+    }
+  }
+  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+
+function mostrarModelo(objeto) {
+  if (modelo) {
+    scene.remove(modelo);
+    modelo.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+  }
+  // Normalizar tamaño y posición
+  objeto.updateMatrixWorld(true);
+  const caja = new THREE.Box3().setFromObject(objeto);
+  const tam = caja.getSize(new THREE.Vector3());
+  const escala = 2 / Math.max(tam.x, tam.y, tam.z || 1);
+  const centro = caja.getCenter(new THREE.Vector3());
+
+  const grupo = new THREE.Group();
+  grupo.name = "EsculturaMarmol";
+  objeto.traverse((o) => {
+    if (!o.isMesh) return;
+    const geo = o.geometry.clone();
+    geo.applyMatrix4(o.matrixWorld);
+    geo.translate(-centro.x, -centro.y, -centro.z);
+    geo.scale(escala, escala, escala);
+    const malla = new THREE.Mesh(geometriaMarmol(geo), materialMarmol);
+    malla.castShadow = true;
+    malla.receiveShadow = true;
+    grupo.add(malla);
+  });
+  if (!grupo.children.length) { estado("El archivo no tiene ninguna malla 3D.", "err"); return; }
+
+  const caja2 = new THREE.Box3().setFromObject(grupo);
+  piso.position.y = caja2.min.y - 0.001;
+  modelo = grupo;
+  scene.add(modelo);
+  controls.target.set(0, 0, 0);
+  camera.position.set(2.6, 1.4, 3.6);
+  controls.update();
+}
+
+/* ---------- Formas incluidas ---------- */
+function columna() {
+  const g = new THREE.Group();
+  const fuste = new THREE.CylinderGeometry(0.34, 0.38, 2.2, 160, 40, false);
+  const p = fuste.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i);
+    const r = Math.hypot(x, z);
+    if (r < 0.01) continue;
+    const ang = Math.atan2(z, x);
+    const f = 1 - 0.06 * Math.pow(Math.abs(Math.cos(ang * 10)), 3);
+    p.setX(i, x * f); p.setZ(i, z * f);
+  }
+  fuste.computeVertexNormals();
+  g.add(new THREE.Mesh(fuste));
+  const perfil = (pts) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), 96);
+  const basa = new THREE.Mesh(perfil([[0, 0], [0.5, 0], [0.5, 0.08], [0.46, 0.12], [0.44, 0.18], [0.4, 0.22], [0.38, 0.26], [0, 0.26]]));
+  basa.position.y = -1.36;
+  const capitel = new THREE.Mesh(perfil([[0, 0], [0.34, 0], [0.36, 0.05], [0.44, 0.14], [0.5, 0.2], [0, 0.2]]));
+  capitel.position.y = 1.1;
+  const abaco = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.14, 1.08));
+  abaco.position.y = 1.37;
+  const plinto = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 1.1));
+  plinto.position.y = -1.43;
+  g.add(basa, capitel, abaco, plinto);
+  return g;
+}
+function jarron() {
+  const pts = [[0, 0], [0.32, 0], [0.34, 0.04], [0.28, 0.12], [0.3, 0.2], [0.5, 0.5], [0.62, 0.85], [0.6, 1.15],
+    [0.46, 1.45], [0.3, 1.65], [0.26, 1.8], [0.34, 1.9], [0.38, 1.96], [0.3, 1.98], [0.22, 1.9], [0.2, 1.75]]
+    .map(([x, y]) => new THREE.Vector3(x, y, 0));
+  const suave = new THREE.CatmullRomCurve3(pts).getPoints(160).map((p) => new THREE.Vector2(Math.max(0, p.x), p.y));
+  return new THREE.Mesh(new THREE.LatheGeometry(suave, 160));
+}
+const formas = {
+  columna,
+  jarron,
+  esfera: () => new THREE.Mesh(new THREE.SphereGeometry(1, 160, 96)),
+  nudo: () => new THREE.Mesh(new THREE.TorusKnotGeometry(0.7, 0.24, 400, 48)),
+};
+document.querySelectorAll("[data-forma]").forEach((b) =>
+  b.addEventListener("click", () => { mostrarModelo(formas[b.dataset.forma]()); estado(""); }));
+
+let fuente = null;
+$("btnTexto3d").addEventListener("click", async () => {
+  const texto = $("texto3d").value.trim() || "MARMOL";
+  try {
+    estado("Cargando tipografía…");
+    if (!fuente) fuente = await new FontLoader().loadAsync("https://cdn.jsdelivr.net/npm/three@0.160.0/examples/fonts/helvetiker_bold.typeface.json");
+    const geo = new TextGeometry(texto, {
+      font: fuente, size: 0.6, height: 0.22, depth: 0.22, curveSegments: 10,
+      bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.02, bevelSegments: 4,
+    });
+    mostrarModelo(new THREE.Mesh(geo));
+    estado("");
+  } catch (e) {
+    estado("No se pudo crear el texto: " + e.message, "err");
+  }
+});
+
+/* ---------- Subir modelo propio ---------- */
+$("fileModelo").addEventListener("change", async (ev) => {
+  const archivo = ev.target.files[0];
+  if (!archivo) return;
+  estado("Cargando " + archivo.name + "…");
+  try {
+    await cargarArchivo3D(archivo, archivo.name);
+    estado("Listo. Ya está en mármol.", "ok");
+  } catch (e) {
+    estado("No se pudo abrir el archivo: " + e.message, "err");
+  }
+});
+
+async function cargarArchivo3D(blob, nombre) {
+  const ext = nombre.split(".").pop().toLowerCase().split("?")[0];
+  const buffer = await blob.arrayBuffer();
+  if (ext === "stl") {
+    const geo = new STLLoader().parse(buffer);
+    mostrarModelo(new THREE.Mesh(geo));
+  } else if (ext === "obj") {
+    mostrarModelo(new OBJLoader().parse(new TextDecoder().decode(buffer)));
+  } else {
+    const gltf = await new GLTFLoader().parseAsync(buffer, "");
+    mostrarModelo(gltf.scene);
+  }
+}
+
+/* ---------- IA gratis (Hugging Face) ---------- */
+try { $("hfToken").value = localStorage.getItem("hfToken") || ""; } catch {}
+$("hfToken").addEventListener("change", () => { try { localStorage.setItem("hfToken", $("hfToken").value.trim()); } catch {} });
+$("spaceImg3d").addEventListener("change", () => {
+  $("linkSpace").href = "https://huggingface.co/spaces/" + $("spaceImg3d").value.trim();
+});
+
+let gradio = null;
+async function conectar(space) {
+  if (!gradio) gradio = await import(GRADIO_URL);
+  const token = $("hfToken").value.trim();
+  return gradio.Client.connect(space, token ? { hf_token: token } : {});
+}
+const urlDe = (f) => (f && (f.url || f.path)) || (typeof f === "string" ? f : null);
+
+function bloquear(si) {
+  ["btnTexto", "btnImagen"].forEach((id) => ($(id).disabled = si));
+}
+
+async function textoAImagen(prompt) {
+  estado("Paso 1/2: dibujando la escultura (texto → imagen)…");
+  const cliente = await conectar($("spaceTxtImg").value.trim());
+  const promptFinal = `${prompt}, white carrara marble sculpture, single object, centered, full view, plain light grey studio background, soft light, museum photo`;
+  const r = await cliente.predict("/infer", {
+    prompt: promptFinal, seed: 0, randomize_seed: true, width: 1024, height: 1024, num_inference_steps: 4,
+  });
+  const url = urlDe(r.data[0]);
+  if (!url) throw new Error("el generador de imágenes no devolvió nada");
+  const blob = await (await fetch(url)).blob();
+  $("previewImg").src = URL.createObjectURL(blob);
+  $("previewImg").style.display = "block";
+  return blob;
+}
+
+async function imagenA3D(blob) {
+  estado("Conectando con el generador 3D…");
+  const cliente = await conectar($("spaceImg3d").value.trim());
+  try { await cliente.predict("/start_session", {}); } catch {}
+
+  let imagen = gradio.handle_file(blob);
+  try {
+    estado("Quitando el fondo de la imagen…");
+    const pre = await cliente.predict("/preprocess_image", { image: imagen });
+    if (pre?.data?.[0]) imagen = pre.data[0];
+  } catch {}
+
+  estado("Esculpiendo en 3D… (puede tardar unos minutos)");
+  const params = {
+    multiimages: [], seed: Math.floor(Math.random() * 1e6),
+    ss_guidance_strength: 7.5, ss_sampling_steps: 12,
+    slat_guidance_strength: 3, slat_sampling_steps: 12, multiimage_algo: "stochastic",
+  };
+  try {
+    await cliente.predict("/image_to_3d", { image: imagen, ...params });
+  } catch (e) {
+    // reintento con la imagen original si la preprocesada no fue aceptada
+    await cliente.predict("/image_to_3d", { image: gradio.handle_file(blob), ...params });
+  }
+
+  estado("Armando el archivo 3D…");
+  const r = await cliente.predict("/extract_glb", { mesh_simplify: 0.95, texture_size: 1024 });
+  const url = urlDe(r.data[1]) || urlDe(r.data[0]);
+  if (!url) throw new Error("no se recibió el modelo");
+  const glb = await (await fetch(url)).blob();
+  await cargarArchivo3D(glb, "modelo.glb");
+}
+
+function errorIA(e) {
+  console.error(e);
+  let msg = (e && (e.message || e.toString())) || "error desconocido";
+  if (/quota|GPU|exceeded|limit/i.test(msg)) msg = "Se agotó la cuota gratis de GPU por ahora. Probá más tarde o poné tu token de Hugging Face en Opciones avanzadas.";
+  estado("No se pudo generar: " + msg + " — Alternativa: usá el link al generador en Hugging Face y subí el .glb.", "err");
+}
+
+$("btnTexto").addEventListener("click", async () => {
+  const p = $("prompt").value.trim();
+  if (!p) { estado("Escribí qué querés generar.", "err"); return; }
+  bloquear(true);
+  try { await imagenA3D(await textoAImagen(p)); estado("¡Listo! Escultura generada.", "ok"); }
+  catch (e) { errorIA(e); }
+  finally { bloquear(false); }
+});
+
+$("btnImagen").addEventListener("click", async () => {
+  const f = $("fileImg").files[0];
+  if (!f) { estado("Elegí una imagen primero.", "err"); return; }
+  $("previewImg").src = URL.createObjectURL(f);
+  $("previewImg").style.display = "block";
+  bloquear(true);
+  try { await imagenA3D(f); estado("¡Listo! Escultura generada.", "ok"); }
+  catch (e) { errorIA(e); }
+  finally { bloquear(false); }
+});
+
+/* ---------- Controles ---------- */
+document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("activo", x === b));
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("activo", t.id === "tab-" + b.dataset.tab));
+}));
+$("vetas").addEventListener("change", pintarMarmol);
+$("btnNuevasVetas").addEventListener("click", () => { semilla = Math.floor(Math.random() * 10000); pintarMarmol(); });
+$("brillo").addEventListener("input", aplicarBrillo);
+function aplicarFondo() {
+  scene.background = $("transparente").checked ? null : new THREE.Color(0xf1efea);
+}
+$("transparente").addEventListener("change", aplicarFondo);
+$("sombra").addEventListener("change", () => (piso.visible = $("sombra").checked));
+
+/* ---------- Descargas ---------- */
+function descargar(blob, nombre) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = nombre;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+$("btnPNG").addEventListener("click", () => {
+  if (!modelo) { estado("Primero creá o subí un modelo.", "err"); return; }
+  const ratio = renderer.getPixelRatio();
+  renderer.setPixelRatio(Math.min(4, Math.max(3, ratio * 2)));
+  ajustarTamano();
+  renderer.render(scene, camera);
+  renderer.domElement.toBlob((blob) => {
+    descargar(blob, "escultura-marmol.png");
+    renderer.setPixelRatio(ratio);
+    ajustarTamano();
+    estado("PNG descargado. Subilo a Canva desde Subidos → Subir archivos.", "ok");
+  }, "image/png");
+});
+
+$("btnGLB").addEventListener("click", () => {
+  if (!modelo) { estado("Primero creá o subí un modelo.", "err"); return; }
+  new GLTFExporter().parse(
+    modelo,
+    (res) => {
+      descargar(new Blob([res], { type: "model/gltf-binary" }), "escultura-marmol.glb");
+      estado("Modelo .glb descargado.", "ok");
+    },
+    (err) => estado("No se pudo exportar: " + err.message, "err"),
+    { binary: true }
+  );
+});
+
+/* ---------- Inicio ---------- */
+pintarMarmol();
+aplicarBrillo();
+aplicarFondo();
+mostrarModelo(columna());
+</script>
+</body>
+</html>
