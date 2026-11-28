@@ -492,16 +492,21 @@ async function imagenA3D(blob) {
     ss_guidance_strength: 7.5, ss_sampling_steps: 12,
     slat_guidance_strength: 3, slat_sampling_steps: 12, multiimage_algo: "stochastic",
   };
+  let url = null;
   try {
-    await cliente.predict("/image_to_3d", { image: imagen, ...params });
+    // Versión nueva del Space: genera y extrae el GLB en un solo paso
+    const r = await cliente.predict("/generate_and_extract_glb", {
+      image: imagen, is_multiimage: false, mesh_simplify: 0.95, texture_size: 1024, ...params,
+    });
+    url = urlDe(r.data[3]) || urlDe(r.data[2]);
   } catch (e) {
-    // reintento con la imagen original si la preprocesada no fue aceptada
-    await cliente.predict("/image_to_3d", { image: gradio.handle_file(blob), ...params });
+    if (!/No endpoint/i.test(e?.message || "")) throw e;
+    // Versión vieja del Space: dos pasos
+    await cliente.predict("/image_to_3d", { image: imagen, ...params });
+    estado("Armando el archivo 3D…");
+    const r = await cliente.predict("/extract_glb", { mesh_simplify: 0.95, texture_size: 1024 });
+    url = urlDe(r.data[1]) || urlDe(r.data[0]);
   }
-
-  estado("Armando el archivo 3D…");
-  const r = await cliente.predict("/extract_glb", { mesh_simplify: 0.95, texture_size: 1024 });
-  const url = urlDe(r.data[1]) || urlDe(r.data[0]);
   if (!url) throw new Error("no se recibió el modelo");
   const glb = await (await fetch(url)).blob();
   await cargarArchivo3D(glb, "modelo.glb");
